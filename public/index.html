@@ -139,19 +139,81 @@
             <div class="form-group">
               <label class="form-label" for="reg-city">City</label>
               <select id="reg-city" class="form-select">
-                <option value="Tokyo">Tokyo, Japan</option>
-                <option value="Osaka">Osaka, Japan</option>
-                <option value="Seoul">Seoul, South Korea</option>
-                <option value="Lisbon">Lisbon, Portugal</option>
-                <option value="London">London, UK</option>
-                <option value="Paris">Paris, France</option>
-                <option value="Berlin">Berlin, Germany</option>
-                <option value="Madrid">Madrid, Spain</option>
-                <option value="New York">New York, USA</option>
-                <option value="Vancouver">Vancouver, Canada</option>
-                <option value="Rio de Janeiro">Rio de Janeiro, Brazil</option>
-                <option value="Mumbai">Mumbai, India</option>
-                <option value="Sydney">Sydney, Australia</option>
+                <optgroup label="Asia">
+                  <option value="Bangkok">Bangkok, Thailand</option>
+                  <option value="Bengaluru">Bengaluru, India</option>
+                  <option value="Delhi">Delhi, India</option>
+                  <option value="Hanoi">Hanoi, Vietnam</option>
+                  <option value="Hong Kong">Hong Kong</option>
+                  <option value="Jakarta">Jakarta, Indonesia</option>
+                  <option value="Kathmandu">Kathmandu, Nepal</option>
+                  <option value="Kuala Lumpur">Kuala Lumpur, Malaysia</option>
+                  <option value="Manila">Manila, Philippines</option>
+                  <option value="Mumbai">Mumbai, India</option>
+                  <option value="Osaka">Osaka, Japan</option>
+                  <option value="Pokhara">Pokhara, Nepal</option>
+                  <option value="Seoul">Seoul, South Korea</option>
+                  <option value="Singapore">Singapore</option>
+                  <option value="Taipei">Taipei, Taiwan</option>
+                  <option value="Tokyo">Tokyo, Japan</option>
+                </optgroup>
+                <optgroup label="Europe">
+                  <option value="Amsterdam">Amsterdam, Netherlands</option>
+                  <option value="Barcelona">Barcelona, Spain</option>
+                  <option value="Berlin">Berlin, Germany</option>
+                  <option value="Dublin">Dublin, Ireland</option>
+                  <option value="Istanbul">Istanbul, Turkey</option>
+                  <option value="Lisbon">Lisbon, Portugal</option>
+                  <option value="London">London, UK</option>
+                  <option value="Madrid">Madrid, Spain</option>
+                  <option value="Milan">Milan, Italy</option>
+                  <option value="Paris">Paris, France</option>
+                  <option value="Prague">Prague, Czechia</option>
+                  <option value="Rome">Rome, Italy</option>
+                  <option value="Stockholm">Stockholm, Sweden</option>
+                  <option value="Vienna">Vienna, Austria</option>
+                  <option value="Zurich">Zurich, Switzerland</option>
+                </optgroup>
+                <optgroup label="Americas">
+                  <option value="Bogota">Bogotá, Colombia</option>
+                  <option value="Buenos Aires">Buenos Aires, Argentina</option>
+                  <option value="Chicago">Chicago, USA</option>
+                  <option value="Lima">Lima, Peru</option>
+                  <option value="Los Angeles">Los Angeles, USA</option>
+                  <option value="Mexico City">Mexico City, Mexico</option>
+                  <option value="Montreal">Montreal, Canada</option>
+                  <option value="New York">New York, USA</option>
+                  <option value="Rio de Janeiro">Rio de Janeiro, Brazil</option>
+                  <option value="San Francisco">San Francisco, USA</option>
+                  <option value="Santiago">Santiago, Chile</option>
+                  <option value="Sao Paulo">São Paulo, Brazil</option>
+                  <option value="Toronto">Toronto, Canada</option>
+                  <option value="Vancouver">Vancouver, Canada</option>
+                </optgroup>
+                <optgroup label="Middle East">
+                  <option value="Abu Dhabi">Abu Dhabi, UAE</option>
+                  <option value="Amman">Amman, Jordan</option>
+                  <option value="Doha">Doha, Qatar</option>
+                  <option value="Dubai">Dubai, UAE</option>
+                  <option value="Riyadh">Riyadh, Saudi Arabia</option>
+                  <option value="Tel Aviv">Tel Aviv, Israel</option>
+                </optgroup>
+                <optgroup label="Africa">
+                  <option value="Accra">Accra, Ghana</option>
+                  <option value="Cairo">Cairo, Egypt</option>
+                  <option value="Cape Town">Cape Town, South Africa</option>
+                  <option value="Casablanca">Casablanca, Morocco</option>
+                  <option value="Johannesburg">Johannesburg, South Africa</option>
+                  <option value="Lagos">Lagos, Nigeria</option>
+                  <option value="Nairobi">Nairobi, Kenya</option>
+                </optgroup>
+                <optgroup label="Oceania">
+                  <option value="Auckland">Auckland, New Zealand</option>
+                  <option value="Brisbane">Brisbane, Australia</option>
+                  <option value="Melbourne">Melbourne, Australia</option>
+                  <option value="Sydney">Sydney, Australia</option>
+                  <option value="Wellington">Wellington, New Zealand</option>
+                </optgroup>
               </select>
             </div>
             <div class="form-group">
@@ -192,7 +254,6 @@
       </div>
 
       <div class="header-actions">
-        <button id="header-premium-btn" class="btn-secondary" style="padding:7px 14px;font-size:12.5px;">✨ Upgrade</button>
         <a id="header-admin-link" href="/admin" class="btn-secondary hidden" style="padding:7px 14px;font-size:12.5px;">Admin</a>
         <button id="header-theme-btn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">🌙</button>
         <button id="header-notif-btn" class="icon-btn" title="Notifications" aria-label="Notifications">

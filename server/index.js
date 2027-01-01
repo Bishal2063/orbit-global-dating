@@ -70,16 +70,10 @@ app.use((req, res, next) => {
 app.use(express.static(PUBLIC_DIR));
 app.use('/uploads', express.static(UPLOAD_DIR));
 
-// File uploads (images up to 5MB, voice messages up to 8MB)
-const storage = multer.diskStorage({
-  destination: (_, __, cb) => cb(null, UPLOAD_DIR),
-  filename: (_, file, cb) => {
-    const ext = path.extname(file.originalname || '').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 8) || '.bin';
-    cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
-  },
-});
+// File uploads (images up to 5MB, voice messages up to 8MB) stored in memory and persisted to SQLite media_blobs
+const memoryStorage = multer.memoryStorage();
 const uploadImage = multer({
-  storage,
+  storage: memoryStorage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_, file, cb) => {
     if (['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype)) cb(null, true);
@@ -87,12 +81,31 @@ const uploadImage = multer({
   },
 });
 const uploadAudio = multer({
-  storage,
+  storage: memoryStorage,
   limits: { fileSize: 8 * 1024 * 1024 },
   fileFilter: (_, file, cb) => {
     if (file.mimetype.startsWith('audio/') || file.mimetype === 'application/octet-stream') cb(null, true);
     else cb(new Error('Only audio files are allowed for voice messages.'));
   },
+});
+
+function saveMediaBlob(file) {
+  const id = crypto.randomBytes(12).toString('hex');
+  const mimeType = file.mimetype || 'application/octet-stream';
+  const dataBase64 = file.buffer.toString('base64');
+  db.prepare(`INSERT INTO media_blobs (id, mime_type, data_base64) VALUES (?, ?, ?)`).run(id, mimeType, dataBase64);
+  return `/api/media/${id}`;
+}
+
+app.get('/api/media/:id', (req, res) => {
+  const id = String(req.params.id || '').replace(/[^a-f0-9]/gi, '');
+  if (!id) return res.status(404).end();
+  const row = db.prepare(`SELECT mime_type, data_base64 FROM media_blobs WHERE id = ?`).get(id);
+  if (!row) return res.status(404).json({ error: 'Media not found.' });
+  const buf = Buffer.from(row.data_base64, 'base64');
+  res.setHeader('Content-Type', row.mime_type);
+  res.setHeader('Cache-Control', 'public, max-age=31536000');
+  res.send(buf);
 });
 
 // Helper: parse cookies
@@ -253,21 +266,50 @@ function isBlocked(a, b) {
 
 // Approximate city coords lookup for registrations
 const CITY_COORDS = {
+  Kathmandu: [27.7172, 85.324, 'Nepal', 'NP'],
+  Pokhara: [28.2096, 83.9856, 'Nepal', 'NP'],
   Tokyo: [35.6762, 139.6503, 'Japan', 'JP'],
   Osaka: [34.6937, 135.5023, 'Japan', 'JP'],
   Seoul: [37.5665, 126.978, 'South Korea', 'KR'],
-  Lisbon: [38.7223, -9.1393, 'Portugal', 'PT'],
+  Bangkok: [13.7563, 100.5018, 'Thailand', 'TH'],
+  Singapore: [1.3521, 103.8198, 'Singapore', 'SG'],
+  Mumbai: [19.076, 72.8777, 'India', 'IN'],
+  'New Delhi': [28.6139, 77.209, 'India', 'IN'],
+  Dhaka: [23.8103, 90.4125, 'Bangladesh', 'BD'],
+  Colombo: [6.9271, 79.8612, 'Sri Lanka', 'LK'],
+  Manila: [14.5995, 120.9842, 'Philippines', 'PH'],
+  Jakarta: [-6.2088, 106.8456, 'Indonesia', 'ID'],
+  Dubai: [25.2048, 55.2708, 'UAE', 'AE'],
   London: [51.5072, -0.1276, 'United Kingdom', 'GB'],
   Paris: [48.8566, 2.3522, 'France', 'FR'],
-  Berlin: [52.52, 13.405, 'Germany', 'DE'],
+  Lisbon: [38.7223, -9.1393, 'Portugal', 'PT'],
   Madrid: [40.4168, -3.7038, 'Spain', 'ES'],
+  Berlin: [52.52, 13.405, 'Germany', 'DE'],
+  Amsterdam: [52.3676, 4.9041, 'Netherlands', 'NL'],
+  Rome: [41.9028, 12.4964, 'Italy', 'IT'],
+  Istanbul: [41.0082, 28.9784, 'Turkey', 'TR'],
+  Zurich: [47.3769, 8.5417, 'Switzerland', 'CH'],
   'New York': [40.7128, -74.006, 'United States', 'US'],
+  'Los Angeles': [34.0522, -118.2437, 'United States', 'US'],
   Miami: [25.7617, -80.1918, 'United States', 'US'],
+  Toronto: [43.6532, -79.3832, 'Canada', 'CA'],
   Vancouver: [49.2827, -123.1207, 'Canada', 'CA'],
+  'Mexico City': [19.4326, -99.1332, 'Mexico', 'MX'],
   'Rio de Janeiro': [-22.9068, -43.1729, 'Brazil', 'BR'],
-  Mumbai: [19.076, 72.8777, 'India', 'IN'],
+  'Buenos Aires': [-34.6037, -58.3816, 'Argentina', 'AR'],
+  Cairo: [30.0444, 31.2357, 'Egypt', 'EG'],
+  Lagos: [6.5244, 3.3792, 'Nigeria', 'NG'],
+  Nairobi: [-1.2921, 36.8219, 'Kenya', 'KE'],
   Sydney: [-33.8688, 151.2093, 'Australia', 'AU'],
+  Auckland: [-36.8485, 174.7633, 'New Zealand', 'NZ'],
 };
+
+app.get('/api/geo/cities', (req, res) => {
+  const cities = Object.entries(CITY_COORDS)
+    .map(([city, [, , country, countryCode]]) => ({ city, country, countryCode }))
+    .sort((a, b) => a.city.localeCompare(b.city));
+  res.json({ cities });
+});
 
 // Track live WS connections
 const onlineUsers = new Map(); // userId -> Set<ws>
@@ -502,10 +544,17 @@ app.put('/api/profile', requireAuth, (req, res) => {
   if (!modBio.allowed) return res.status(400).json({ error: modBio.reason });
 
   const current = db.prepare(`SELECT * FROM profiles WHERE user_id = ?`).get(req.user.id);
-  const city = b.city ?? current.city;
-  const coords = CITY_COORDS[city];
-  const country = b.country ?? (coords ? coords[2] : current.country);
-  const countryCode = coords ? coords[3] : current.country_code;
+  const rawCity = b.city !== undefined ? String(b.city).trim() : current.city;
+  const city = rawCity || current.city;
+  const matchedCityKey = Object.keys(CITY_COORDS).find(k => k.toLowerCase() === city.toLowerCase());
+  const coords = matchedCityKey ? CITY_COORDS[matchedCityKey] : null;
+  const rawCountry = b.country !== undefined ? String(b.country).trim() : '';
+  const country = rawCountry || (coords ? coords[2] : current.country);
+  const countryCode = coords
+    ? coords[3]
+    : rawCountry && rawCountry !== current.country
+      ? 'GL'
+      : current.country_code;
 
   // Minors cannot widen age range into 18+
   const safeAgeMin = req.user.age_cohort === 'minor' ? 16 : Math.max(18, Number(b.ageMin ?? current.age_min));
@@ -549,9 +598,11 @@ app.put('/api/profile', requireAuth, (req, res) => {
 app.post('/api/profile/photos', requireAuth, uploadImage.single('photo'), (req, res) => {
   const count = db.prepare(`SELECT COUNT(*) as c FROM photos WHERE user_id = ?`).get(req.user.id).c;
   if (count >= 5) return res.status(400).json({ error: 'Maximum of 5 profile photos allowed.' });
-  if (!req.file) return res.status(400).json({ error: 'Image file required.' });
+  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+    return res.status(400).json({ error: 'Image file required.' });
+  }
 
-  const url = `/uploads/${req.file.filename}`;
+  const url = saveMediaBlob(req.file);
   const isPrimary = count === 0 ? 1 : 0;
   const r = db
     .prepare(
@@ -604,9 +655,6 @@ app.post('/api/profile/verify', requireAuth, (req, res) => {
 });
 
 app.post('/api/profile/boost', requireAuth, (req, res) => {
-  if (req.user.subscription_tier !== 'premium') {
-    return res.status(402).json({ error: 'Profile Boost is a Premium feature.' });
-  }
   const until = new Date(Date.now() + 30 * 60_000).toISOString();
   db.prepare(`UPDATE users SET boost_until = ? WHERE id = ?`).run(until, req.user.id);
   res.json({ boostedUntil: until, user: getUserBundle(req.user.id, req.user) });
@@ -719,26 +767,7 @@ app.post('/api/swipe', requireAuth, rateLimit({ windowMs: 60_000, max: 60, keyPr
   }
   if (isBlocked(req.user.id, targetId)) return res.status(403).json({ error: 'Interaction blocked.' });
 
-  // Free plan daily like cap (25 likes/day)
-  if ((action === 'like' || action === 'superlike') && req.user.subscription_tier !== 'premium') {
-    const todayLikes = db
-      .prepare(
-        `SELECT COUNT(*) as c FROM swipes WHERE swiper_id = ? AND action IN ('like', 'superlike') AND date(created_at) = date('now')`
-      )
-      .get(req.user.id).c;
-    if (todayLikes >= 25) {
-      return res.status(402).json({ error: 'Daily like limit reached. Upgrade to Premium for unlimited likes!' });
-    }
-  }
-
-  if (action === 'superlike') {
-    if (req.user.super_likes_remaining <= 0 && req.user.subscription_tier !== 'premium') {
-      return res.status(402).json({ error: 'No Super Likes remaining. Upgrade to Premium for more!' });
-    }
-    if (req.user.super_likes_remaining > 0) {
-      db.prepare(`UPDATE users SET super_likes_remaining = super_likes_remaining - 1 WHERE id = ?`).run(req.user.id);
-    }
-  }
+  // Unlimited likes & superlikes for all users (no paywall)
 
   db.prepare(
     `INSERT INTO swipes (swiper_id, target_id, action, created_at) VALUES (?, ?, ?, datetime('now'))
@@ -786,9 +815,6 @@ app.post('/api/swipe', requireAuth, rateLimit({ windowMs: 60_000, max: 60, keyPr
 });
 
 app.post('/api/swipe/undo', requireAuth, (req, res) => {
-  if (req.user.subscription_tier !== 'premium') {
-    return res.status(402).json({ error: 'Swipe Undo is a Premium feature. Upgrade to rewind!' });
-  }
   const last = db
     .prepare(`SELECT * FROM swipes WHERE swiper_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`)
     .get(req.user.id);
@@ -802,7 +828,6 @@ app.post('/api/swipe/undo', requireAuth, (req, res) => {
 });
 
 app.get('/api/likes', requireAuth, (req, res) => {
-  const isPremium = req.user.subscription_tier === 'premium';
   const incoming = db
     .prepare(
       `SELECT s.swiper_id, s.action, s.created_at
@@ -817,18 +842,7 @@ app.get('/api/likes', requireAuth, (req, res) => {
 
   const likesReceived = incoming.map(row => {
     const profile = getUserBundle(row.swiper_id, req.user);
-    if (isPremium) {
-      return { ...profile, likeAction: row.action, likedAt: row.created_at, locked: false };
-    }
-    return {
-      id: profile.id,
-      displayName: 'Hidden Member',
-      country: profile.country,
-      likeAction: row.action,
-      likedAt: row.created_at,
-      locked: true,
-      previewPhoto: profile.photos[0]?.url || '/images/card_lisbon.svg',
-    };
+    return { ...profile, likeAction: row.action, likedAt: row.created_at, locked: false };
   });
 
   const sent = db
@@ -841,14 +855,34 @@ app.get('/api/likes', requireAuth, (req, res) => {
     .all(req.user.id, req.user.age_cohort)
     .map(r => ({ ...getUserBundle(r.target_id, req.user), likeAction: r.action, likedAt: r.created_at }));
 
-  res.json({ isPremium, likesReceived, likesSent: sent, totalReceived: incoming.length });
+  res.json({ isPremium: true, likesReceived, likesSent: sent, totalReceived: incoming.length });
+});
+
+app.post('/api/likes/:userId/skip', requireAuth, (req, res) => {
+  const targetId = Number(req.params.userId);
+  if (!targetId || targetId === req.user.id) {
+    return res.status(400).json({ error: 'Invalid user ID.' });
+  }
+  const target = db.prepare(`SELECT id, age_cohort, status FROM users WHERE id = ?`).get(targetId);
+  if (!target || target.status !== 'active') {
+    return res.status(404).json({ error: 'Profile unavailable.' });
+  }
+  if (target.age_cohort !== req.user.age_cohort) {
+    return res.status(403).json({ error: 'Age safety policy prohibits cross-cohort interactions.' });
+  }
+  db.prepare(
+    `INSERT INTO swipes (swiper_id, target_id, action, created_at) VALUES (?, ?, 'skip', datetime('now'))
+     ON CONFLICT(swiper_id, target_id) DO UPDATE SET action = 'skip', created_at = datetime('now')`
+  ).run(req.user.id, targetId);
+  res.json({ ok: true, skippedUserId: targetId });
 });
 
 // ---------- MATCHES & MESSAGING ----------
 app.get('/api/matches', requireAuth, (req, res) => {
   const rows = db
     .prepare(
-      `SELECT * FROM matches WHERE status = 'active' AND (user_a = ? OR user_b = ?) ORDER BY matched_at DESC`
+      `SELECT * FROM matches WHERE status = 'active' AND (user_a = ? OR user_b = ?)
+       ORDER BY COALESCE((SELECT MAX(id) FROM messages WHERE match_id = matches.id), 0) DESC, matches.matched_at DESC`
     )
     .all(req.user.id, req.user.id);
 
@@ -931,9 +965,11 @@ app.post('/api/matches/:matchId/messages', requireAuth, (req, res) => {
 app.post('/api/matches/:matchId/image', requireAuth, uploadImage.single('image'), (req, res) => {
   const access = verifyMatchAccess(Number(req.params.matchId), req.user);
   if (!access) return res.status(404).json({ error: 'Match conversation not found.' });
-  if (!req.file) return res.status(400).json({ error: 'Image file required.' });
+  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+    return res.status(400).json({ error: 'Image file required.' });
+  }
 
-  const url = `/uploads/${req.file.filename}`;
+  const url = saveMediaBlob(req.file);
   const r = db
     .prepare(
       `INSERT INTO messages (match_id, sender_id, type, body, media_url, moderation_status, is_read)
@@ -948,10 +984,12 @@ app.post('/api/matches/:matchId/image', requireAuth, uploadImage.single('image')
 app.post('/api/matches/:matchId/voice', requireAuth, uploadAudio.single('audio'), (req, res) => {
   const access = verifyMatchAccess(Number(req.params.matchId), req.user);
   if (!access) return res.status(404).json({ error: 'Match conversation not found.' });
-  if (!req.file) return res.status(400).json({ error: 'Audio file required.' });
+  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+    return res.status(400).json({ error: 'Audio file required (non-empty).' });
+  }
 
-  const url = `/uploads/${req.file.filename}`;
-  const duration = Math.max(1, Math.min(300, Number(req.body.durationSec || 5)));
+  const url = saveMediaBlob(req.file);
+  const duration = Math.max(1, Math.min(300, Math.round(Number(req.body?.durationSec || 1))));
   const r = db
     .prepare(
       `INSERT INTO messages (match_id, sender_id, type, body, media_url, duration_sec, moderation_status, is_read)
@@ -1036,28 +1074,51 @@ app.post('/api/subscription/cancel', requireAuth, (req, res) => {
 // ---------- LIVE VIDEO COHORT PREVIEW ENDPOINT ----------
 // Returns a safe, same-cohort preview peer when no second real WebRTC browser tab is queued
 app.get('/api/video/preview-peer', requireAuth, (req, res) => {
-  const { country = '', language = '', excludeId = '' } = req.query;
-  const rows = db
-    .prepare(
-      `SELECT u.id FROM users u
-       JOIN profiles p ON p.user_id = u.id
-       WHERE u.id != ? AND u.role = 'user' AND u.status = 'active' AND u.age_cohort = ?
-         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))`
-    )
-    .all(req.user.id, req.user.age_cohort, req.user.id, req.user.id);
+  const { country = '', language = '', excludeId = '', targetUserId = '' } = req.query;
 
-  let pool = rows.map(r => getUserBundle(r.id, req.user)).filter(Boolean);
-  if (country && country !== 'Global') {
-    const filtered = pool.filter(p => p.country.toLowerCase() === String(country).toLowerCase());
-    if (filtered.length) pool = filtered;
-  }
-  if (language && language !== 'Any') {
-    const filtered = pool.filter(p => p.languages.some(l => l.toLowerCase() === String(language).toLowerCase()));
-    if (filtered.length) pool = filtered;
-  }
-  if (excludeId && pool.length > 1) pool = pool.filter(p => p.id !== Number(excludeId));
+  let peer = null;
+  if (targetUserId) {
+    const tid = Number(targetUserId);
+    if (!tid || tid === req.user.id) {
+      return res.status(400).json({ error: 'Invalid targetUserId.' });
+    }
+    const targetRow = db
+      .prepare(`SELECT id, age_cohort, status FROM users WHERE id = ? AND role = 'user'`)
+      .get(tid);
+    if (!targetRow || targetRow.status !== 'active') {
+      return res.status(404).json({ error: 'Target peer unavailable.' });
+    }
+    if (targetRow.age_cohort !== req.user.age_cohort) {
+      return res.status(403).json({ error: 'Age safety policy prohibits cross-cohort video calls.' });
+    }
+    if (isBlocked(req.user.id, tid)) {
+      return res.status(403).json({ error: 'Interaction blocked.' });
+    }
+    peer = getUserBundle(tid, req.user);
+  } else {
+    const rows = db
+      .prepare(
+        `SELECT u.id FROM users u
+         JOIN profiles p ON p.user_id = u.id
+         WHERE u.id != ? AND u.role = 'user' AND u.status = 'active' AND u.age_cohort = ?
+           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))`
+      )
+      .all(req.user.id, req.user.age_cohort, req.user.id, req.user.id);
 
-  const peer = pool[Math.floor(Math.random() * pool.length)];
+    let pool = rows.map(r => getUserBundle(r.id, req.user)).filter(Boolean);
+    if (country && country !== 'Global') {
+      const filtered = pool.filter(p => p.country.toLowerCase() === String(country).toLowerCase());
+      if (filtered.length) pool = filtered;
+    }
+    if (language && language !== 'Any') {
+      const filtered = pool.filter(p => p.languages.some(l => l.toLowerCase() === String(language).toLowerCase()));
+      if (filtered.length) pool = filtered;
+    }
+    if (excludeId && pool.length > 1) pool = pool.filter(p => p.id !== Number(excludeId));
+
+    peer = pool[Math.floor(Math.random() * pool.length)] || null;
+  }
+
   if (!peer) return res.status(404).json({ error: 'No eligible cohort peers available.' });
 
   const roomId = `sim_${crypto.randomBytes(6).toString('hex')}`;
@@ -1089,19 +1150,27 @@ app.get('/api/video/preview-peer', requireAuth, (req, res) => {
 
 app.post('/api/video/moderate-message', requireAuth, (req, res) => {
   const { sessionId, body } = req.body || {};
-  const mod = moderateText(body, req.user.age_cohort);
+  const text = String(body || '').trim();
+  if (!text) return res.status(400).json({ allowed: false, reason: 'Message cannot be empty.' });
+
+  const mod = moderateText(text, req.user.age_cohort);
   if (sessionId) {
-    db.prepare(`INSERT INTO video_messages (session_id, sender_id, body, moderation_status) VALUES (?, ?, ?, ?)`).run(
-      Number(sessionId),
-      req.user.id,
-      mod.allowed ? mod.sanitized : '[blocked by safety filter]',
-      mod.status
-    );
-    if (mod.status !== 'clean') {
-      db.prepare(`UPDATE video_sessions SET flagged = 1, flag_reason = ? WHERE id = ?`).run(
-        mod.reason || 'Flagged chat message',
-        Number(sessionId)
+    const sid = Number(sessionId);
+    const sessionExists =
+      Number.isFinite(sid) && sid > 0 ? db.prepare(`SELECT id FROM video_sessions WHERE id = ?`).get(sid) : null;
+    if (sessionExists) {
+      db.prepare(`INSERT INTO video_messages (session_id, sender_id, body, moderation_status) VALUES (?, ?, ?, ?)`).run(
+        sid,
+        req.user.id,
+        mod.allowed ? mod.sanitized : '[blocked by safety filter]',
+        mod.status
       );
+      if (mod.status !== 'clean') {
+        db.prepare(`UPDATE video_sessions SET flagged = 1, flag_reason = ? WHERE id = ?`).run(
+          mod.reason || 'Flagged chat message',
+          sid
+        );
+      }
     }
   }
   if (!mod.allowed) return res.status(400).json({ allowed: false, reason: mod.reason });

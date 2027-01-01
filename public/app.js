@@ -16,7 +16,7 @@ const state = {
   cardPhotoIdx: 0,
 
   // Likes state
-  likesData: { isPremium: false, likesReceived: [], likesSent: [], totalReceived: 0 },
+  likesData: { likesReceived: [], likesSent: [], totalReceived: 0 },
 
   // Matches & Chat state
   matches: [],
@@ -28,6 +28,7 @@ const state = {
   mediaRecorder: null,
   recChunks: [],
   recStartedAt: 0,
+  recTimerInterval: null,
 
   // Live Video state
   video: {
@@ -48,6 +49,7 @@ const state = {
     messages: [],
     localStream: null,
     pc: null,
+    fallbackTimer: null,
   },
 };
 
@@ -56,7 +58,19 @@ const ALL_INTERESTS = [
   'Surfing', 'Film', 'Books', 'Yoga', 'Running', 'Coding', 'Gaming', 'Languages',
   'Vinyl Records', 'Podcasts', 'Foodie', 'Cycling', 'Architecture', 'Guitar', 'Anime',
 ];
-const ALL_LANGUAGES = ['English', 'Japanese', 'Spanish', 'Portuguese', 'French', 'German', 'Hindi', 'Mandarin', 'Italian', 'Korean', 'Marathi'];
+const ALL_LANGUAGES = ['English', 'Nepali', 'Japanese', 'Spanish', 'Portuguese', 'French', 'German', 'Hindi', 'Mandarin', 'Italian', 'Korean', 'Marathi'];
+const GLOBAL_COUNTRIES = [
+  'Nepal', 'Japan', 'Portugal', 'Brazil', 'United Kingdom', 'India', 'France', 'Canada',
+  'Spain', 'Germany', 'Thailand', 'Singapore', 'UAE', 'Kenya', 'Nigeria', 'Egypt',
+  'Argentina', 'Mexico', 'Netherlands', 'Italy', 'Turkey', 'Philippines', 'Bangladesh',
+  'Sri Lanka', 'South Korea', 'USA', 'Australia',
+];
+const GLOBAL_CITIES = [
+  'Kathmandu', 'Pokhara', 'Bangkok', 'Singapore', 'Dubai', 'Nairobi', 'Lagos', 'Cairo',
+  'Buenos Aires', 'Mexico City', 'Amsterdam', 'Rome', 'Istanbul', 'Manila', 'Dhaka',
+  'Colombo', 'Tokyo', 'Osaka', 'Seoul', 'Lisbon', 'London', 'Paris', 'Berlin', 'Madrid',
+  'New York', 'Vancouver', 'Rio de Janeiro', 'Mumbai', 'Sydney',
+];
 
 function esc(str) {
   return String(str ?? '')
@@ -109,6 +123,13 @@ function formatTime(iso) {
   const d = new Date(iso.replace(' ', 'T') + (iso.includes('Z') ? '' : 'Z'));
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDuration(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 function openModal(html) {
@@ -252,7 +273,7 @@ function bindAuthEvents() {
     btn.onclick = () => switchTab(btn.dataset.tab);
   });
 
-  document.getElementById('header-premium-btn').onclick = openPremiumModal;
+  document.getElementById('header-premium-btn')?.classList.add('hidden');
   document.getElementById('header-notif-btn').onclick = openNotificationsModal;
 }
 
@@ -279,8 +300,7 @@ function updateHeaderUI() {
     badge.className = 'cohort-badge adult';
     badge.textContent = '18+ Global';
   }
-  const premBtn = document.getElementById('header-premium-btn');
-  premBtn.textContent = state.user.subscriptionTier === 'premium' ? '⭐ Premium' : '✨ Upgrade';
+  document.getElementById('header-premium-btn')?.classList.add('hidden');
   document.getElementById('header-admin-link').classList.toggle('hidden', state.user.role !== 'admin' && state.user.role !== 'moderator');
 
   const likesBadge = document.getElementById('nav-likes-badge');
@@ -325,8 +345,10 @@ function connectWebSocket() {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'new_message') {
       if (state.activeTab === 'matches' && state.activeMatchId === msg.matchId) {
-        state.activeMessages.push(msg.message);
-        renderChatMessages();
+        if (!state.activeMessages.some(m => m.id === msg.message.id)) {
+          state.activeMessages.push(msg.message);
+          renderChatMessages();
+        }
         api(`/api/matches/${msg.matchId}/read`, { method: 'POST' }).catch(() => {});
       } else {
         state.unreadMessages++;
@@ -343,6 +365,7 @@ function connectWebSocket() {
     } else if (msg.type === 'new_match') {
       toast(`It's a Match with ${msg.partner.displayName}!`, 'success');
       showMatchModal(msg.partner, msg.matchId);
+      api('/api/matches').then(d => { state.matches = d.matches || []; }).catch(() => {});
       refreshCounts();
     } else if (msg.type === 'presence') {
       const m = state.matches.find(x => x.partner.id === msg.userId);
@@ -456,7 +479,7 @@ function renderDiscoverView() {
         </div>
 
         <div class="swipe-actions">
-          <button class="act-btn undo" id="act-undo" title="Undo last swipe (Premium)" aria-label="Undo swipe">
+          <button class="act-btn undo" id="act-undo" title="Undo last swipe" aria-label="Undo swipe">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
           </button>
           <button class="act-btn skip" id="act-skip" title="Skip (Left arrow)" aria-label="Skip profile">
@@ -468,7 +491,7 @@ function renderDiscoverView() {
           <button class="act-btn like" id="act-like" title="Like (Right arrow)" aria-label="Like profile">
             <svg width="27" height="27" viewBox="0 0 24 24" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           </button>
-          <button class="act-btn boost" id="act-boost" title="Boost profile (Premium)" aria-label="Boost profile">
+          <button class="act-btn boost" id="act-boost" title="Boost profile" aria-label="Boost profile">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           </button>
         </div>
@@ -478,9 +501,10 @@ function renderDiscoverView() {
         <h3>Your Orbit Snapshot</h3>
         <div class="stat-mini"><span>Safety cohort</span><strong>${state.user.ageCohort === 'minor' ? '16–17 Only' : '18+ Only'}</strong></div>
         <div class="stat-mini"><span>Discovery mode</span><strong>${state.filters.global === 'true' ? 'Global' : 'Distance'}</strong></div>
-        <div class="stat-mini"><span>Super Likes left</span><strong>${state.user.superLikesRemaining}</strong></div>
+        <div class="stat-mini"><span>Super Likes</span><strong>Unlimited</strong></div>
+        <div class="stat-mini"><span>Undo &amp; Boost</span><strong>Unlimited</strong></div>
         <div class="stat-mini"><span>Likes waiting</span><strong>${state.likesReceivedCount}</strong></div>
-        <div class="stat-mini"><span>Plan</span><strong>${state.user.subscriptionTier === 'premium' ? 'Premium ⭐' : 'Free'}</strong></div>
+        <div class="stat-mini"><span>Plan</span><strong>All Features Free ✨</strong></div>
         <p style="font-size:12px;color:var(--ink-muted);margin-top:14px;line-height:1.5;">
           💡 Tip: Drag cards left/right, tap top edges to browse photos, or use arrow keys. Exact GPS locations are never shown.
         </p>
@@ -628,6 +652,9 @@ async function performSwipe(action) {
   try {
     const res = await api('/api/swipe', { method: 'POST', body: { targetId: target.id, action } });
     state.user.superLikesRemaining = res.superLikesRemaining;
+    if (res.matched) {
+      api('/api/matches').then(d => { state.matches = d.matches || []; }).catch(() => {});
+    }
     setTimeout(() => {
       state.deck.shift();
       state.cardPhotoIdx = 0;
@@ -637,7 +664,6 @@ async function performSwipe(action) {
     }, 210);
   } catch (err) {
     toast(err.message, 'error');
-    if (err.status === 402) openPremiumModal();
     renderDiscoverView();
   }
 }
@@ -653,7 +679,6 @@ async function handleUndo() {
     }
   } catch (err) {
     toast(err.message, 'error');
-    if (err.status === 402) openPremiumModal();
   }
 }
 
@@ -663,7 +688,6 @@ async function handleBoost() {
     toast('⚡ Profile Boost active for 30 minutes!', 'success');
   } catch (err) {
     toast(err.message, 'error');
-    if (err.status === 402) openPremiumModal();
   }
 }
 
@@ -706,7 +730,7 @@ function openFiltersModal() {
         <label class="form-label">Country</label>
         <select id="flt-country" class="form-select">
           <option value="">All countries</option>
-          ${state.filterMeta.countries.map(c => `<option value="${esc(c)}" ${state.filters.country === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          ${Array.from(new Set([...(state.filterMeta.countries || []), ...GLOBAL_COUNTRIES])).map(c => `<option value="${esc(c)}" ${state.filters.country === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -794,39 +818,28 @@ async function loadLikes() {
 
 function renderLikesView() {
   const main = document.getElementById('app-main');
-  const { isPremium, likesReceived, likesSent, totalReceived } = state.likesData;
+  const { likesReceived, likesSent, totalReceived } = state.likesData;
 
   main.innerHTML = `
     <div class="section-head">
       <div>
         <h1>Likes</h1>
-        <p>${totalReceived} ${totalReceived === 1 ? 'person has' : 'people have'} already liked your profile.</p>
+        <p>${totalReceived} ${totalReceived === 1 ? 'person has' : 'people have'} already liked your profile · All unlocked free.</p>
       </div>
     </div>
 
-    ${!isPremium ? `
-      <div class="premium-banner">
-        <div>
-          <h3>Unlock who liked you</h3>
-          <p>Upgrade to Orbit Premium for unlimited likes, swipe undo, boosts, and instant reveals.</p>
-        </div>
-        <button class="btn-primary" style="width:auto;padding:11px 22px;" id="likes-upgrade-btn">Upgrade to Premium</button>
-      </div>
-    ` : ''}
-
     <div class="likes-grid">
       ${likesReceived.length ? likesReceived.map(p => `
-        <div class="like-card ${p.locked ? 'locked' : ''}">
-          <img src="${esc(p.locked ? p.previewPhoto : (p.photos?.[0]?.url || '/images/card_lisbon.svg'))}" alt="Member who liked you" />
+        <div class="like-card">
+          <img src="${esc(p.photos?.[0]?.url || p.previewPhoto || '/images/card_lisbon.svg')}" alt="${esc(p.displayName || 'Member')}" />
           <span class="like-tag ${p.likeAction === 'superlike' ? 'super' : ''}">${p.likeAction === 'superlike' ? '★ Super Like' : 'Liked You'}</span>
           <div class="like-card-info">
-            <strong style="font-size:16px;">${p.locked ? 'Hidden Member' : `${esc(p.displayName)}, ${p.age}`}</strong>
-            <div style="font-size:12px;opacity:0.85;">${esc(p.country)}</div>
-            ${!p.locked ? `
-              <div class="like-card-actions">
-                <button class="btn-primary" style="padding:7px 12px;font-size:12px;" data-like-back="${p.id}">Match Now</button>
-              </div>
-            ` : ''}
+            <strong style="font-size:16px;">${esc(p.displayName || 'Orbit Member')}${p.age ? `, ${p.age}` : ''}</strong>
+            <div style="font-size:12px;opacity:0.85;">${p.city ? `${esc(p.city)}, ` : ''}${esc(p.country)}</div>
+            <div class="like-card-actions" style="display:flex;gap:6px;">
+              <button class="btn-primary" style="padding:7px 10px;font-size:12px;flex:1;" data-like-back="${p.id}">Match Now ❤️</button>
+              <button class="btn-secondary" style="padding:7px 10px;font-size:12px;" data-skip-like="${p.id}">Skip ✕</button>
+            </div>
           </div>
         </div>
       `).join('') : `<div class="empty-state" style="grid-column:1/-1;"><div style="font-size:38px;">💫</div><h3>No pending likes yet</h3><p style="font-size:13.5px;color:var(--ink-secondary);">Keep swiping or try Live Video to meet more people globally!</p></div>`}
@@ -838,13 +851,30 @@ function renderLikesView() {
     </div>
   `;
 
-  document.getElementById('likes-upgrade-btn')?.addEventListener('click', openPremiumModal);
   main.querySelectorAll('[data-like-back]').forEach(btn => {
     btn.onclick = async () => {
-      const res = await api('/api/swipe', { method: 'POST', body: { targetId: Number(btn.dataset.likeBack), action: 'like' } });
-      if (res.matched) showMatchModal(res.match.partner, res.match.matchId);
-      loadLikes();
-      refreshCounts();
+      try {
+        const res = await api('/api/swipe', { method: 'POST', body: { targetId: Number(btn.dataset.likeBack), action: 'like' } });
+        if (res.matched) showMatchModal(res.match.partner, res.match.matchId);
+        await Promise.all([
+          refreshCounts(),
+          api('/api/matches').then(d => { state.matches = d.matches || []; }).catch(() => {}),
+          loadLikes(),
+        ]);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  });
+
+  main.querySelectorAll('[data-skip-like]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await api('/api/swipe', { method: 'POST', body: { targetId: Number(btn.dataset.skipLike), action: 'skip' } });
+        await Promise.all([refreshCounts(), loadLikes()]);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
     };
   });
 }
@@ -853,8 +883,10 @@ function renderLikesView() {
 async function loadMatches() {
   const data = await api('/api/matches');
   state.matches = data.matches || [];
-  if (!state.activeMatchId && state.matches.length) {
-    state.activeMatchId = state.matches[0].id;
+  if (!state.matches.some(m => m.id === state.activeMatchId)) {
+    state.activeMatchId = state.matches[0]?.id || null;
+    state.activePartner = null;
+    state.activeMessages = [];
   }
   if (state.activeMatchId) {
     await loadChatMessages(state.activeMatchId);
@@ -982,19 +1014,39 @@ function renderMatchesView() {
     document.getElementById('chat-img-input').onchange = async e => {
       const file = e.target.files?.[0];
       if (!file) return;
+      const localUrl = URL.createObjectURL(file);
+      const tempId = `temp_img_${Date.now()}`;
+      state.activeMessages.push({
+        id: tempId,
+        sender_id: state.user.id,
+        type: 'image',
+        body: 'Uploading photo…',
+        media_url: localUrl,
+        created_at: new Date().toISOString(),
+        is_read: 0,
+      });
+      renderChatMessages();
+
       const fd = new FormData();
       fd.append('image', file);
+      e.target.value = '';
       try {
         const res = await api(`/api/matches/${state.activeMatchId}/image`, { method: 'POST', body: fd });
-        state.activeMessages.push(res.message);
+        const idx = state.activeMessages.findIndex(m => m.id === tempId);
+        if (idx !== -1) state.activeMessages[idx] = res.message;
+        else state.activeMessages.push(res.message);
+        URL.revokeObjectURL(localUrl);
         renderChatMessages();
       } catch (err) {
+        state.activeMessages = state.activeMessages.filter(m => m.id !== tempId);
+        URL.revokeObjectURL(localUrl);
+        renderChatMessages();
         toast(err.message, 'error');
       }
     };
 
     document.getElementById('chat-voice-btn').onclick = toggleVoiceRecording;
-    document.getElementById('chat-video-btn').onclick = () => switchTab('video');
+    document.getElementById('chat-video-btn').onclick = () => startDirectMatchVideo(partner);
     document.getElementById('chat-safety-btn').onclick = () => openChatSafetyModal(partner, state.activeMatchId);
   }
 }
@@ -1008,7 +1060,8 @@ function renderChatMessages() {
     if (m.type === 'image' && m.media_url) {
       content = `<img class="msg-photo" src="${esc(m.media_url)}" alt="Shared photo" />`;
     } else if (m.type === 'voice' && m.media_url) {
-      content = `<div style="display:flex;align-items:center;gap:8px;">🎙️ <audio controls src="${esc(m.media_url)}" style="height:30px;max-width:190px;"></audio></div>`;
+      const dur = formatDuration(m.duration_sec || m.durationSec || 1);
+      content = `<div style="display:flex;align-items:center;gap:8px;">🎙️ <audio controls preload="metadata" src="${esc(m.media_url)}" style="height:30px;max-width:180px;"></audio><span class="voice-duration" style="font-size:11.5px;opacity:0.8;font-variant-numeric:tabular-nums;">${dur}</span></div>`;
     }
     const ticks = out ? (m.is_read ? '✓✓' : '✓') : '';
     return `
@@ -1025,28 +1078,58 @@ async function toggleVoiceRecording() {
   const btn = document.getElementById('chat-voice-btn');
   if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
     state.mediaRecorder.stop();
-    btn.textContent = '🎙️';
     return;
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     state.recChunks = [];
     state.recStartedAt = Date.now();
-    const rec = new MediaRecorder(stream);
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+    const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
     state.mediaRecorder = rec;
-    rec.ondataavailable = e => { if (e.data.size > 0) state.recChunks.push(e.data); };
+    rec.ondataavailable = e => { if (e.data && e.data.size > 0) state.recChunks.push(e.data); };
     rec.onstop = async () => {
+      clearInterval(state.recTimerInterval);
+      state.recTimerInterval = null;
+      if (btn) {
+        btn.classList.remove('rec-active');
+        btn.textContent = '🎙️';
+      }
       stream.getTracks().forEach(t => t.stop());
-      const blob = new Blob(state.recChunks, { type: 'audio/webm' });
+      const durationSec = Math.max(1, Math.round((Date.now() - state.recStartedAt) / 1000));
+      const blobType = mimeType || rec.mimeType || 'audio/webm';
+      const blob = new Blob(state.recChunks, { type: blobType });
+      if (blob.size === 0) {
+        toast('Voice recording was empty — please try again.', 'error');
+        return;
+      }
+      const ext = blobType.includes('mp4') ? 'm4a' : 'webm';
       const fd = new FormData();
-      fd.append('audio', blob, 'voice.webm');
-      fd.append('durationSec', String(Math.round((Date.now() - state.recStartedAt) / 1000)));
-      const res = await api(`/api/matches/${state.activeMatchId}/voice`, { method: 'POST', body: fd });
-      state.activeMessages.push(res.message);
-      renderChatMessages();
+      fd.append('audio', blob, `voice.${ext}`);
+      fd.append('durationSec', String(durationSec));
+      try {
+        const res = await api(`/api/matches/${state.activeMatchId}/voice`, { method: 'POST', body: fd });
+        state.activeMessages.push(res.message);
+        renderChatMessages();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
     };
-    rec.start();
-    btn.textContent = '⏹️';
+    rec.start(250);
+    if (btn) {
+      btn.classList.add('rec-active');
+      btn.textContent = '⏹️ 0:00';
+      state.recTimerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - state.recStartedAt) / 1000);
+        btn.textContent = `⏹️ ${formatDuration(elapsed)}`;
+      }, 250);
+    }
     toast('Recording voice message… tap again to send.');
   } catch {
     toast('Microphone unavailable in this environment — upload audio or use text chat.', 'error');
@@ -1158,15 +1241,7 @@ function renderVideoView() {
           <div class="form-row">
             <select id="vid-country-sel" class="form-select">
               <option value="Global" ${v.country === 'Global' ? 'selected' : ''}>Global</option>
-              <option value="Japan" ${v.country === 'Japan' ? 'selected' : ''}>Japan</option>
-              <option value="Portugal" ${v.country === 'Portugal' ? 'selected' : ''}>Portugal</option>
-              <option value="Brazil" ${v.country === 'Brazil' ? 'selected' : ''}>Brazil</option>
-              <option value="United Kingdom" ${v.country === 'United Kingdom' ? 'selected' : ''}>UK</option>
-              <option value="India" ${v.country === 'India' ? 'selected' : ''}>India</option>
-              <option value="France" ${v.country === 'France' ? 'selected' : ''}>France</option>
-              <option value="Canada" ${v.country === 'Canada' ? 'selected' : ''}>Canada</option>
-              <option value="Spain" ${v.country === 'Spain' ? 'selected' : ''}>Spain</option>
-              <option value="Germany" ${v.country === 'Germany' ? 'selected' : ''}>Germany</option>
+              ${GLOBAL_COUNTRIES.map(c => `<option value="${esc(c)}" ${v.country === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
             </select>
             <select id="vid-lang-sel" class="form-select">
               <option value="Any" ${v.language === 'Any' ? 'selected' : ''}>Any Language</option>
@@ -1279,18 +1354,64 @@ async function attachLocalPreview() {
 }
 
 async function startRandomVideo() {
+  clearTimeout(state.video.fallbackTimer);
   await attachLocalPreview();
   state.video.messages = [];
-  if (state.ws?.readyState === 1) {
-    state.ws.send(JSON.stringify({ type: 'video_find', country: state.video.country, language: state.video.language }));
+  state.video.active = false;
+  if (state.ws?.readyState !== 1) {
+    await connectPreviewPeer();
+    return;
   }
-  // If no second browser tab joins quickly, offer instant preview match (still cohort-isolated!)
-  setTimeout(() => {
-    if (state.video.waiting && !state.video.active) renderVideoView();
-  }, 600);
+  state.video.waiting = true;
+  renderVideoView();
+  state.ws.send(JSON.stringify({ type: 'video_find', country: state.video.country, language: state.video.language }));
+  state.video.fallbackTimer = setTimeout(() => {
+    if (state.video.waiting && !state.video.active) {
+      connectPreviewPeer();
+    }
+  }, 1500);
+}
+
+async function startDirectMatchVideo(partner) {
+  if (!partner) return;
+  clearTimeout(state.video.fallbackTimer);
+  state.activeTab = 'video';
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.tab === 'video'));
+  await attachLocalPreview();
+  try {
+    const data = await api(`/api/video/preview-peer?country=${encodeURIComponent(partner.country || 'Global')}&language=Any`);
+    state.video.waiting = false;
+    state.video.active = true;
+    state.video.isLivePeer = false;
+    state.video.roomId = data.roomId;
+    state.video.sessionId = data.sessionId;
+    state.video.peerMinimal = {
+      id: partner.id,
+      firstName: partner.displayName.split(' ')[0],
+      country: partner.country,
+      isVerified: partner.isVerified,
+      avatar: partner.photos?.[0]?.url || '/images/card_lisbon.svg',
+      photos: partner.photos || [],
+    };
+    state.video.peerFull = partner;
+    state.video.myConsent = true;
+    state.video.peerConsent = true;
+    state.video.revealed = true;
+    state.video.messages = [
+      { from: 'Orbit Safety', body: `1-on-1 match video call started with ${partner.displayName} (${partner.country}).` },
+    ];
+    if (state.ws?.readyState === 1) {
+      state.ws.send(JSON.stringify({ type: 'video_call_match', targetUserId: partner.id, roomId: data.roomId }));
+    }
+    renderVideoView();
+  } catch (err) {
+    toast(err.message, 'error');
+    renderVideoView();
+  }
 }
 
 async function connectPreviewPeer() {
+  clearTimeout(state.video.fallbackTimer);
   try {
     const exclude = state.video.peerMinimal?.id || '';
     const data = await api(`/api/video/preview-peer?country=${encodeURIComponent(state.video.country)}&language=${encodeURIComponent(state.video.language)}&excludeId=${exclude}`);
@@ -1393,13 +1514,12 @@ function renderProfileView() {
         </div>
 
         <div class="panel-card">
-          <h3>Verification & Membership</h3>
+          <h3>Verification &amp; Access</h3>
           <div class="stat-mini"><span>Verification badge</span><strong>${u.isVerified ? 'Verified ✓' : 'Not verified'}</strong></div>
-          <div class="stat-mini"><span>Membership</span><strong>${u.subscriptionTier === 'premium' ? 'Premium ⭐' : 'Free Plan'}</strong></div>
+          <div class="stat-mini"><span>Access</span><strong>Orbit Free Global Access (All Features Unlocked)</strong></div>
           <div class="stat-mini"><span>Cohort isolation</span><strong>${u.ageCohort === 'minor' ? '16–17 Only' : '18+ Only'}</strong></div>
           <div style="display:grid;gap:8px;margin-top:14px;">
             ${!u.isVerified ? `<button class="btn-secondary" id="prof-verify-btn">Request Verified Badge</button>` : ''}
-            <button class="btn-primary" id="prof-sub-btn">${u.subscriptionTier === 'premium' ? 'Manage Premium' : '✨ Upgrade to Premium'}</button>
           </div>
         </div>
 
@@ -1427,13 +1547,19 @@ function renderProfileView() {
           </div>
           <div class="form-group">
             <label class="form-label">City</label>
-            <input class="form-input" id="pe-city" value="${esc(u.city)}" required />
+            <input class="form-input" id="pe-city" list="global-cities-list" value="${esc(u.city)}" required />
+            <datalist id="global-cities-list">
+              ${GLOBAL_CITIES.map(c => `<option value="${esc(c)}"></option>`).join('')}
+            </datalist>
           </div>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Country</label>
-            <input class="form-input" id="pe-country" value="${esc(u.country)}" required />
+            <input class="form-input" id="pe-country" list="global-countries-list" value="${esc(u.country)}" required />
+            <datalist id="global-countries-list">
+              ${GLOBAL_COUNTRIES.map(c => `<option value="${esc(c)}"></option>`).join('')}
+            </datalist>
           </div>
           <div class="form-group">
             <label class="form-label">Relationship Intention</label>
@@ -1473,14 +1599,26 @@ function renderProfileView() {
   document.getElementById('prof-photo-upload')?.addEventListener('change', async e => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const localUrl = URL.createObjectURL(file);
+    const tempId = `temp_prof_${Date.now()}`;
+    state.user.photos = [...(state.user.photos || []), { id: tempId, url: localUrl }];
+    renderProfileView();
+    toast('Uploading photo…');
+
     const fd = new FormData();
     fd.append('photo', file);
     try {
       const res = await api('/api/profile/photos', { method: 'POST', body: fd });
       state.user = res.user;
+      URL.revokeObjectURL(localUrl);
       renderProfileView();
       toast('Photo uploaded!', 'success');
-    } catch (err) { toast(err.message, 'error'); }
+    } catch (err) {
+      state.user.photos = (state.user.photos || []).filter(p => p.id !== tempId);
+      URL.revokeObjectURL(localUrl);
+      renderProfileView();
+      toast(err.message, 'error');
+    }
   });
 
   main.querySelectorAll('[data-del-photo]').forEach(btn => {
@@ -1502,7 +1640,6 @@ function renderProfileView() {
     const res = await api('/api/profile/verify', { method: 'POST', body: {} });
     toast(res.message, 'success');
   });
-  document.getElementById('prof-sub-btn').onclick = openPremiumModal;
   document.getElementById('prof-logout-btn').onclick = async () => {
     await api('/api/auth/logout', { method: 'POST' });
     localStorage.removeItem('orbit_token');
@@ -1554,49 +1691,6 @@ function renderProfileView() {
 }
 
 // ---------- SHARED MODALS ----------
-function openPremiumModal() {
-  const isPrem = state.user.subscriptionTier === 'premium';
-  openModal(`
-    <h2 style="font-size:26px;font-weight:800;margin-bottom:6px;">Orbit Premium ⭐</h2>
-    <p style="font-size:13.5px;color:var(--ink-secondary);margin-bottom:16px;">Unlock global discovery superpowers with zero ads.</p>
-    <div style="display:grid;gap:8px;margin-bottom:20px;font-size:14px;">
-      <div>✓ Unlimited likes every day</div>
-      <div>✓ See everyone who liked you</div>
-      <div>✓ Swipe Undo (rewind accidental skips)</div>
-      <div>✓ Profile Boosts & extra Super Likes</div>
-      <div>✓ Advanced global discovery filters</div>
-    </div>
-    ${isPrem ? `
-      <div class="cohort-alert minor">You are currently subscribed to <strong>Orbit Premium</strong>!</div>
-      <button class="btn-danger" id="sub-cancel-btn" style="width:100%;">Switch back to Free Plan</button>
-    ` : `
-      <div style="display:grid;gap:10px;">
-        <button class="btn-primary" id="sub-monthly-btn">Start Monthly — \$14.99 / mo</button>
-        <button class="btn-secondary" id="sub-yearly-btn" style="width:100%;">Start Yearly — \$119.99 / yr (Save 33%)</button>
-      </div>
-    `}
-  `);
-  document.getElementById('sub-monthly-btn')?.addEventListener('click', () => upgradeSub('monthly'));
-  document.getElementById('sub-yearly-btn')?.addEventListener('click', () => upgradeSub('yearly'));
-  document.getElementById('sub-cancel-btn')?.addEventListener('click', async () => {
-    const res = await api('/api/subscription/cancel', { method: 'POST' });
-    state.user = res.user;
-    updateHeaderUI();
-    closeModal();
-    toast('Switched to Free plan.');
-    switchTab(state.activeTab);
-  });
-}
-
-async function upgradeSub(plan) {
-  const res = await api('/api/subscription/upgrade', { method: 'POST', body: { plan } });
-  state.user = res.user;
-  updateHeaderUI();
-  closeModal();
-  toast('Welcome to Orbit Premium! All features unlocked.', 'success');
-  switchTab(state.activeTab);
-}
-
 function openReportModal(targetUserId, source, label, videoRoomId = '') {
   openModal(`
     <h3 style="font-size:20px;margin-bottom:6px;">Report ${esc(label)}</h3>

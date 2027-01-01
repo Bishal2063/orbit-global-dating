@@ -212,6 +212,13 @@ export function initSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS media_blobs (
+      id TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      data_base64 TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_users_cohort ON users(age_cohort, status);
     CREATE INDEX IF NOT EXISTS idx_photos_user ON photos(user_id, sort_order);
     CREATE INDEX IF NOT EXISTS idx_swipes_swiper ON swipes(swiper_id);
