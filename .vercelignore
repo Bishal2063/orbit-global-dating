@@ -1,0 +1,7 @@
+node_modules
+orbit.sqlite
+orbit.sqlite-shm
+orbit.sqlite-wal
+uploads
+.vercel
+.env

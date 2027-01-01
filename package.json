@@ -1,0 +1,20 @@
+{
+  "name": "orbit-global-social",
+  "version": "1.0.0",
+  "description": "Orbit — Global Dating & Social Video Chat Platform with Age-Separated Safety Architecture",
+  "main": "server/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning server/index.js",
+    "dev": "node --no-warnings=ExperimentalWarning --watch server/index.js",
+    "seed": "node --no-warnings=ExperimentalWarning server/seed.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.1",
+    "ws": "^8.18.2"
+  }
+}

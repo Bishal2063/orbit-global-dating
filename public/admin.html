@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orbit Admin — Trust, Safety & Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%23f2385a'/%3E%3Cstop offset='1' stop-color='%23f7703a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Cpath d='M7.5 13h17M7.5 19h17' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .admin-shell {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      min-height: 100dvh;
+    }
+    .admin-sidebar {
+      background: var(--bg-elevated);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+    }
+    .admin-nav-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      text-align: left;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .admin-nav-btn:hover { background: var(--bg-subtle); color: var(--ink); }
+    .admin-nav-btn.active { background: var(--gradient-soft); color: var(--coral-a); }
+    .admin-content { padding: 28px; max-width: 1260px; width: 100%; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: var(--shadow-xs);
+    }
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-bottom: 6px; }
+    .kpi-val { font-family: var(--font-display); font-size: 28px; font-weight: 800; }
+    .table-wrap {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow-x: auto;
+      box-shadow: var(--shadow-xs);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); background: var(--bg-subtle); }
+    tr:last-child td { border-bottom: none; }
+    .pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pill.ok { background: var(--teal-soft); color: var(--teal); }
+    .pill.warn { background: var(--amber-soft); color: var(--amber); }
+    .pill.bad { background: var(--danger-soft); color: var(--danger); }
+    .pill.info { background: var(--sky-soft); color: var(--sky); }
+    .bar-row { display: grid; grid-template-columns: 120px 1fr 40px; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+    .bar-track { height: 10px; border-radius: 99px; background: var(--bg-subtle); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 99px; background: var(--gradient-brand); }
+    .admin-gate {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    @media (max-width: 820px) {
+      .admin-shell { grid-template-columns: 1fr; }
+      .admin-sidebar { position: static; height: auto; flex-direction: row; overflow-x: auto; }
+      .admin-nav-btn { width: auto; white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <div id="admin-gate" class="admin-gate">
+    <div class="auth-box">
+      <div class="header-brand" style="margin-bottom:14px;">
+        <div class="brand-mark">🛡️</div>
+        <span>Orbit Admin Panel</span>
+      </div>
+      <p style="font-size:13.5px;color:var(--ink-secondary);margin-bottom:18px;">Sign in with an administrator account to manage safety, verifications, moderation, and analytics.</p>
+      <div id="admin-err" class="cohort-alert error hidden"></div>
+      <form id="admin-login-form">
+        <div class="form-group">
+          <label class="form-label">Admin email</label>
+          <input class="form-input" id="adm-email" type="email" value="admin@orbit.app" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Password</label>
+          <input class="form-input" id="adm-pass" type="password" value="OrbitAdmin2026!" required />
+        </div>
+        <button type="submit" class="btn-primary">Sign In to Admin</button>
+      </form>
+      <a href="/" class="btn-secondary" style="width:100%;margin-top:12px;">← Back to Orbit App</a>
+    </div>
+  </div>
+
+  <div id="admin-shell" class="admin-shell hidden">
+    <aside class="admin-sidebar">
+      <div class="header-brand" style="padding:4px 8px 14px;">
+        <div class="brand-mark">🛡️</div>
+        <span>Orbit Ops</span>
+      </div>
+      <button class="admin-nav-btn active" data-sec="overview">📊 Overview & Analytics</button>
+      <button class="admin-nav-btn" data-sec="users">👥 User Management</button>
+      <button class="admin-nav-btn" data-sec="verifications">✓ Verifications</button>
+      <button class="admin-nav-btn" data-sec="reports">🚩 Reports & Complaints</button>
+      <button class="admin-nav-btn" data-sec="suspicious">⚠️ Suspicious Accounts</button>
+      <button class="admin-nav-btn" data-sec="videos">🎥 Video Moderation</button>
+      <button class="admin-nav-btn" data-sec="subscriptions">💳 Subscriptions</button>
+      <button class="admin-nav-btn" data-sec="audit">🧾 Audit Logs</button>
+      <div style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:8px;">
+        <button class="btn-secondary" id="adm-theme-btn">🌙 Toggle Theme</button>
+        <a href="/" class="btn-secondary" style="text-align:center;text-decoration:none;">← Open App</a>
+        <button class="btn-danger" id="adm-logout-btn">Sign Out</button>
+      </div>
+    </aside>
+
+    <main id="admin-content" class="admin-content"></main>
+  </div>
+
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
