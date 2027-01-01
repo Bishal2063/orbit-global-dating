@@ -1,6 +1,14 @@
-import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+let DatabaseSync;
+try {
+  ({ DatabaseSync } = await import('node:sqlite'));
+} catch (err) {
+  throw new Error(
+    `node:sqlite is unavailable on Node ${process.version}. Set Vercel Node.js Version to 22.x (22.13+) or 24.x in Project Settings. (${err.message})`
+  );
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH =
@@ -9,7 +17,11 @@ const DB_PATH =
 
 export const db = new DatabaseSync(DB_PATH);
 
-db.exec('PRAGMA journal_mode = WAL;');
+try {
+  db.exec('PRAGMA journal_mode = WAL;');
+} catch {
+  db.exec('PRAGMA journal_mode = DELETE;');
+}
 db.exec('PRAGMA foreign_keys = ON;');
 
 export function initSchema() {

@@ -26,14 +26,37 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
-const UPLOAD_DIR = path.join(ROOT, 'uploads');
+const UPLOAD_DIR = process.env.VERCEL ? '/tmp/uploads' : path.join(ROOT, 'uploads');
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-initSchema();
-seedDatabase({ force: false });
+let dbInitialized = false;
+function ensureDbReady() {
+  if (dbInitialized) return;
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  initSchema();
+  seedDatabase({ force: false });
+  dbInitialized = true;
+}
+ensureDbReady();
 
 const app = express();
 app.use(express.json({ limit: '4mb' }));
+
+// Health & diagnostics endpoint
+app.get('/api/health', (req, res) => {
+  try {
+    ensureDbReady();
+    const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get().c;
+    res.json({
+      ok: true,
+      nodeVersion: process.version,
+      vercel: Boolean(process.env.VERCEL),
+      userCount,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message, nodeVersion: process.version });
+  }
+});
 
 // Security headers
 app.use((req, res, next) => {
